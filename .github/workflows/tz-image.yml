@@ -1,0 +1,54 @@
+name: Publish TZ ledger image
+
+on:
+  push:
+    branches: [feature/tz-server-ledger]
+    paths:
+      - .github/workflows/tz-image.yml
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.repository == 'dayou0168/telegram-ledger-bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753
+      SOURCE: 111a8753267d42e3d7507a3f01a664466e1c5418
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+
+      - name: Build and check TZ ledger only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          docker build --platform linux/amd64 --build-arg APP=ledger-bot \
+            --label org.opencontainers.image.source=https://github.com/dayou0168/telegram-ledger-bot \
+            --label "org.opencontainers.image.revision=$SOURCE" \
+            -t "$IMAGE" ./go-ledger
+          docker run --rm --network none "$IMAGE" -h 2>&1 | grep -F -- '-tz-check'
+
+      - name: Publish the TZ tag only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+
+      - name: Verify anonymous pull and revision
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          docker image rm "$IMAGE"
+          docker pull "$IMAGE"
+          test "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")" = "$SOURCE"
+          docker inspect --format '{{ index .RepoDigests 0 }}' "$IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
