@@ -27,7 +27,7 @@ services:
     logging: *log
 
   tz-bot:
-    image: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753
+    image: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-9ae944c1
     restart: unless-stopped
     # Reach the dedicated PostgreSQL instance via host loopback on Linux.
     network_mode: host

@@ -2,7 +2,7 @@
 
 在已有 Telegram 机器人的服务器上新增一个 TZ 实例。TZ 客户端和服务器沿用现有版本。两套机器人各有 Token、宿主用户、操作员、账本和消息进度。TZ 实例不会复制旧账。
 
-A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux x86_64、Docker Compose v2（支持 `up --wait`）、Bash、OpenSSL。代码基于 [记账机器人 v2.5.2](https://github.com/dayou0168/telegram-ledger-bot/tree/3b14966093f969ac4f4e0f40be612ea8843f2faa)，对照 [TZ Server 1.0.8 的 Bot API](https://github.com/dayou0168/tz-server/tree/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/internal/botapi) 实现。TZ 版通过 Compose 拉取 `ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753`。该镜像由 [GitHub Actions](https://github.com/dayou0168/telegram-ledger-bot/actions/runs/53080084103) 从 [TZ 源码](https://github.com/dayou0168/telegram-ledger-bot/commit/111a8753267d42e3d7507a3f01a664466e1c5418) 构建。原版的 `latest` 和数字版本标签不包含 TZ 适配。
+A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux x86_64、Docker Compose v2（支持 `up --wait`）、Bash、OpenSSL。代码基于 [记账机器人 v2.5.2](https://github.com/dayou0168/telegram-ledger-bot/tree/3b14966093f969ac4f4e0f40be612ea8843f2faa)，对照 [TZ Server 1.0.8 的 Bot API](https://github.com/dayou0168/tz-server/tree/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/internal/botapi) 实现。TZ 版通过 Compose 拉取 `ghcr.io/dayou0168/telegram-ledger-bot-go:tz-9ae944c1`。该镜像由 [GitHub Actions](https://github.com/dayou0168/telegram-ledger-bot/actions/runs/53081795596) 从 [TZ 源码](https://github.com/dayou0168/telegram-ledger-bot/commit/9ae944c1b6a9c133512ca049ee0de3c41f8c5076) 构建。原版的 `latest` 和数字版本标签不包含 TZ 适配。
 
 | 服务器 | 进程 | 示例监听地址 |
 | --- | --- | --- |
@@ -59,10 +59,10 @@ B 上的 `TZ_BOT_API_BASE` 填该网站的 HTTPS 根地址，例如 `https://tz.
 
 ## 3. 在 B 启动独立实例
 
-**已有 TZ 编排的用户**可在原来的 `tz-bot` 下删除整个 `build:` 块（包括 context、dockerfile、args 和 APP），在同级填入以下一行，然后更新该服务。
+**已有 TZ 编排的用户**只需替换 `tz-bot` 的 `image` 行并更新该服务。如果仍使用本地构建，先删除整个 `build:` 块（包括 context、dockerfile、args 和 APP），在同级填入以下一行。
 
 ```yaml
-    image: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753
+    image: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-9ae944c1
 ```
 
 保留项目名、数据库卷、密码、Token、端口和其他配置。不要另建使用相同 Token 的实例。首次使用面板安装可导入 [Compose 文件](../docker-compose.tz.yml)，在面板的环境变量里按 [示例](../deploy/tz-ledger.env.example) 填写配置。自行生成数据库密码和后台密钥时，分别运行一次 `openssl rand -hex 32`。
@@ -139,6 +139,7 @@ compose=(docker compose -p tz-ledger --env-file deploy/tz-ledger.env -f docker-c
 | 现象 | 检查 |
 | --- | --- |
 | `getMe` 连接失败 | 核对 A 的 8081 监听、证书、反代规则和 B 的 `TZ_BOT_API_BASE` |
+| `BUTTON_URL_INVALID` | 暂时留空 `TZ_BILL_URL`（面板内直接设置 `PUBLIC_BILL_BASE_URL: ""`）。新版在按钮链接无效或 TZ 明确拒绝该链接时只发账单正文。更新后发 `+0` 核对，避免重复入账。配置按钮时使用 HTTPS，完整链接最多 512 字节。 |
 | `ACCESS_TOKEN_INVALID` | 是否使用了同一台 TZ Core 签发的 Token |
 | `409` 或 Webhook 提示 | 核对是否有其他程序正在拉取，或该 Token 已配置 Webhook。建议为新实例单独创建机器人 |
 | 可私聊，群里无响应 | 核对超级群、`/setprivacy`、`TZ_HOST_USER_ID` 及是否由有权限的人发出“开始” |
