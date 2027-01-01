@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"net/url"
 	"strings"
 	"time"
 
@@ -517,7 +518,16 @@ func (b *Bot) publicBillURL(chatID int64, dayKey string) string {
 		return ""
 	}
 	shortDay := strings.ReplaceAll(dayKey, "-", "")
-	return fmt.Sprintf("%s/b/%d/%s", b.cfg.PublicBillBaseURL, chatID, shortDay)
+	link := fmt.Sprintf("%s/b/%d/%s", b.cfg.PublicBillBaseURL, chatID, shortDay)
+	if b.cfg.TZServer {
+		// TZ rejects the entire message for an invalid button (512 bytes maximum).
+		u, err := url.Parse(link)
+		if err != nil || len(link) > 512 || u.Scheme != "https" || u.Hostname() == "" ||
+			u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(link, "#") {
+			return ""
+		}
+	}
+	return link
 }
 
 func (b *Bot) isGroupOperator(ctx context.Context, chatID, userID int64) (bool, error) {

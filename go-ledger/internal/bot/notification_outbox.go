@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -231,6 +232,17 @@ func (b *Bot) sendOutboxPayload(ctx context.Context, priority sendPriority, item
 			msg, err = b.sendGateway.SendPhoto(ctx, priority, item.ChatID, item.FileID, item.Caption, opts)
 		default:
 			msg, err, metrics = b.sendGateway.SendMessageWithMetrics(ctx, priority, item.ChatID, text, opts)
+			// Only a definitive TZ rejection permits resending the same bill without its optional link.
+			// Keep the normal send gateway and the same outbox record for the receipt.
+			var apiErr *telegram.Error
+			if b.cfg.TZServer && item.Kind == "ledger_bill" && opts["reply_markup"] != nil &&
+				errors.As(err, &apiErr) && apiErr.Endpoint == "sendMessage" &&
+				apiErr.ErrorCode == 400 && apiErr.Description == "BUTTON_URL_INVALID" {
+				plain := cloneSendOptions(opts)
+				delete(plain, "reply_markup")
+				log.Printf("TZ rejected bill button for notification %d; sending without the button", item.ID)
+				msg, err, metrics = b.sendGateway.SendMessageWithMetrics(ctx, priority, item.ChatID, text, plain)
+			}
 		}
 	} else {
 		err = errTelegramSendGatewayNotConfigured
