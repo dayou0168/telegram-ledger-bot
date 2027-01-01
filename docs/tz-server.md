@@ -2,7 +2,7 @@
 
 在已有 Telegram 机器人的服务器上新增一个 TZ 实例。TZ 客户端和服务器沿用现有版本。两套机器人各有 Token、宿主用户、操作员、账本和消息进度。TZ 实例不会复制旧账。
 
-适用环境为 Linux x86_64、Docker Compose v2（支持 `up --wait`）、Bash、OpenSSL。代码基于 [记账机器人 v2.5.2](https://github.com/dayou0168/telegram-ledger-bot/tree/3b14966093f969ac4f4e0f40be612ea8843f2faa)，对照 [TZ Server 1.0.8 的 Bot API](https://github.com/dayou0168/tz-server/tree/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/internal/botapi) 实现。本分支由部署脚本在本地构建，原版发布镜像不包含 TZ 适配。
+A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux x86_64、Docker Compose v2（支持 `up --wait`）、Bash、OpenSSL。代码基于 [记账机器人 v2.5.2](https://github.com/dayou0168/telegram-ledger-bot/tree/3b14966093f969ac4f4e0f40be612ea8843f2faa)，对照 [TZ Server 1.0.8 的 Bot API](https://github.com/dayou0168/tz-server/tree/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/internal/botapi) 实现。本分支由部署脚本在本地构建，原版发布镜像不包含 TZ 适配。
 
 | 服务器 | 进程 | 示例监听地址 |
 | --- | --- | --- |
@@ -15,20 +15,28 @@
 
 ## 1. 在 A 启用 TZ Bot API
 
-如果已有可用的 TZ Bot API，可沿用现有地址。默认情况下 [TZ Core 的网关监听为空](https://github.com/dayou0168/tz-server/blob/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/docs/configuration.zh-CN.md)。在已有 Compose 文件中给 Core 的环境变量**追加这一行**，保留其他环境变量和挂载。
+按 [原生服务模板](https://github.com/dayou0168/tz-server/blob/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/deploy/release/systemd/gramsrv.service)，Core 的服务名为 `gramsrv.service`，配置文件为 `/etc/gramsrv/gramsrv.env`。如已启用 Bot API，沿用原地址并调整 B 的 SSH 转发目标即可。
 
-```yaml
-TELESRV_BOT_API_ADDR: "127.0.0.1:8081"
-```
-
-- 宝塔单容器版加在 `services.tz-server.environment` 下。
-- 四容器版加在 `gramsrv` 使用的环境变量映射中。两套原版模板的 Core 都使用 host 网络。
-- 选择维护时段应用 Compose 变更，让 Core 读取新环境变量。重建 Core 可能短暂中断聊天。无需改动 TZ 数据库或客户端。
-
-在 A 上执行以下检查。输出应包含 `127.0.0.1:8081`。
+在 A 以 root 执行以下命令。脚本先核对运行中的服务、配置文件和端口。首次启用会备份配置并重启 Core，聊天可能短暂断开。看到 `telesrv` 监听 `127.0.0.1:8081` 即可。若服务名或路径不同，请先查看实际服务单元。
 
 ```bash
-ss -lnt | grep ':8081 '
+(
+set -e
+f=/etc/gramsrv/gramsrv.env
+systemctl is-active --quiet gramsrv.service || { echo '未找到运行中的 gramsrv.service'; exit 1; }
+systemctl show gramsrv.service -p EnvironmentFiles --value | grep -Fq "$f" && test -f "$f" || { echo '请核对实际配置路径'; exit 1; }
+if grep -Eq '^[[:space:]]*TELESRV_BOT_API_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]' "$f" || ss -lntH 'sport = :8081' | grep -q .; then
+  grep -E '^[[:space:]]*TELESRV_BOT_API_ADDR=' "$f" || true
+  ss -lntp 'sport = :8081'
+  echo '已有配置或端口占用，未修改'
+  exit 0
+fi
+cp -p "$f" "$f.bak.$(date +%Y%m%d%H%M%S)"
+printf '\nTELESRV_BOT_API_ADDR=127.0.0.1:8081\n' >> "$f"
+systemctl restart gramsrv.service
+sleep 3
+ss -lntp 'sport = :8081'
+)
 ```
 
 在 **TZ 客户端** 私聊 `@BotFather`，依次操作。每次按提示选择新机器人的用户名。
