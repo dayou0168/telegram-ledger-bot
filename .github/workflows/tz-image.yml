@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      IMAGE: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753
-      SOURCE: 111a8753267d42e3d7507a3f01a664466e1c5418
+      IMAGE: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-9ae944c1
+      SOURCE: 9ae944c1b6a9c133512ca049ee0de3c41f8c5076
     steps:
       - uses: actions/checkout@v4
         with:
