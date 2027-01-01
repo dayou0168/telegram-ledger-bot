@@ -1,9 +1,11 @@
-# Add inside an existing HTTPS server block. Replace the example with the bot host's egress IP.
-location ~ ^/bot[0-9]+:[A-Za-z0-9_-]+/[A-Za-z]+$ {
-    allow 192.0.2.10;
-    deny all;
+# Place inside the HTTPS server block, before other regex locations.
+# TZ Core checks the Bot Token. Keep token-bearing paths out of site logs.
+location ~ ^/bot[0-9]+:[A-Za-z0-9_-]+/ {
     access_log off;
     error_log /dev/null;
+    if ($uri !~ "^/bot[0-9]+:[A-Za-z0-9_-]+/(getMe|getWebhookInfo|getUpdates|sendMessage|sendPhoto|sendDocument|editMessageText|deleteMessage|answerCallbackQuery)$") {
+        return 404;
+    }
     client_max_body_size 26m;
     proxy_pass http://127.0.0.1:8081;
     proxy_http_version 1.1;

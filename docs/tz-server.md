@@ -49,7 +49,7 @@ ss -lntp 'sport = :8081'
 
 ## 2. 通过 HTTPS 连接 TZ
 
-A 已有受保护的 HTTPS Bot API 时直接用它。否则，可在 A 上复用一个已配置有效证书的 Nginx HTTPS 网站，保留原网站的 `location /`。将 [Bot API 片段](../deploy/tz-bot-api.nginx.conf.example) 放进该站的 `server { ... }` 内、其他正则 location 之前。将示例 IP `192.0.2.10` 替换为 B 的实际固定出口 IP。该示例假设 B 直连 A，若有 CDN 或上游代理，使用直连源站的 HTTPS 域名。不要把 8081 暴露到公网。
+A 已有受保护的 HTTPS Bot API 时直接用它。否则，可在 A 上复用一个已配置有效证书的 Nginx HTTPS 网站，保留原网站的 `location /`。将 [Bot API 片段](../deploy/tz-bot-api.nginx.conf.example) 放进该站的 `server { ... }` 内、其他正则 location 之前。示例只转发记账用到的接口，由 TZ Core 校验 Bot Token，无需填写 B 的公网 IP。若有 CDN 或上游代理，使用直连源站的 HTTPS 域名。不要把 8081 暴露到公网。
 
 ```bash
 sudo nginx -t && sudo systemctl reload nginx
@@ -121,7 +121,7 @@ bash deploy/tz-ledger.sh logs
 
 | 现象 | 检查 |
 | --- | --- |
-| `getMe` 连接失败 | 核对 A 的 8081 监听、证书、反代规则和 B 的出口 IP |
+| `getMe` 连接失败 | 核对 A 的 8081 监听、证书、反代规则和 B 的 `TZ_BOT_API_BASE` |
 | `ACCESS_TOKEN_INVALID` | 是否使用了同一台 TZ Core 签发的 Token |
 | `409` 或 Webhook 提示 | 核对是否有其他程序正在拉取，或该 Token 已配置 Webhook。建议为新实例单独创建机器人 |
 | 可私聊，群里无响应 | 核对超级群、`/setprivacy`、`TZ_HOST_USER_ID` 及是否由有权限的人发出“开始” |
