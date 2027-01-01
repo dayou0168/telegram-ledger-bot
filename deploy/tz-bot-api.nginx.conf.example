@@ -1,0 +1,12 @@
+# Add inside an existing HTTPS server block. Replace the example with the bot host's egress IP.
+location ~ ^/bot[0-9]+:[A-Za-z0-9_-]+/[A-Za-z]+$ {
+    allow 192.0.2.10;
+    deny all;
+    access_log off;
+    error_log /dev/null;
+    client_max_body_size 26m;
+    proxy_pass http://127.0.0.1:8081;
+    proxy_http_version 1.1;
+    proxy_read_timeout 65s;
+    proxy_cache off;
+}

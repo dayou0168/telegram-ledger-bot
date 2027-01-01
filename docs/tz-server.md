@@ -7,7 +7,7 @@ A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux 
 | 服务器 | 进程 | 示例监听地址 |
 | --- | --- | --- |
 | A，运行 tz-server | Core 的 Bot API | `127.0.0.1:8081` |
-| B，运行现有记账机器人 | SSH 本地转发，目标为 A 的 Bot API | `127.0.0.1:18081` |
+| A | 已有 HTTPS 网站中的 Bot API 路径 | `https://tz.example.com`（443） |
 | B | 新实例的 PostgreSQL 16 | `127.0.0.1:25432` |
 | B | 新实例的账单网页和后台 | `127.0.0.1:18082` |
 
@@ -15,7 +15,7 @@ A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux 
 
 ## 1. 在 A 启用 TZ Bot API
 
-按 [原生服务模板](https://github.com/dayou0168/tz-server/blob/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/deploy/release/systemd/gramsrv.service)，Core 的服务名为 `gramsrv.service`，配置文件为 `/etc/gramsrv/gramsrv.env`。如已启用 Bot API，沿用原地址并调整 B 的 SSH 转发目标即可。
+按 [原生服务模板](https://github.com/dayou0168/tz-server/blob/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/deploy/release/systemd/gramsrv.service)，Core 的服务名为 `gramsrv.service`，配置文件为 `/etc/gramsrv/gramsrv.env`。如已启用 Bot API，跳过本节的启用命令，按实际监听地址设置反向代理。
 
 在 A 以 root 执行以下命令。脚本先核对运行中的服务、配置文件和端口。首次启用会备份配置并重启 Core，聊天可能短暂断开。看到 `telesrv` 监听 `127.0.0.1:8081` 即可。若服务名或路径不同，请先查看实际服务单元。
 
@@ -47,45 +47,22 @@ ss -lntp 'sport = :8081'
 
 从 TZ 管理后台的用户资料核对自己的数字用户 ID。后面的 `TZ_HOST_USER_ID` 填这个用户 ID，机器人 ID 和官方 Telegram 的 ID 都不适用。
 
-## 2. 从 B 连接 A
+## 2. 通过 HTTPS 连接 TZ
 
-### 用 SSH 隧道连接
-
-在 B 上为 SSH 配置主机别名 `tz-bot-core`。示例服务由 root 运行，使用该账户的 SSH 配置和已授权的密钥。将以下示例合并到现有 SSH 配置，并按实际地址、用户、密钥路径和端口调整。建议使用只允许转发到 `127.0.0.1:8081` 的专用 SSH 账号。
-
-```sshconfig
-Host tz-bot-core
-    HostName core.example.com
-    User tunnel
-    Port 22
-    IdentityFile ~/.ssh/tz_bot_tunnel
-    IdentitiesOnly yes
-```
-
-在 B 的独立目录检出本分支，首次连接时通过已知渠道核对 A 的主机指纹，再启动常驻隧道。若使用已有的受保护 HTTPS 入口，只执行前两行，跳过 SSH 命令。
+A 已有受保护的 HTTPS Bot API 时直接用它。否则，可在 A 上复用一个已配置有效证书的 Nginx HTTPS 网站，保留原网站的 `location /`。将 [Bot API 片段](../deploy/tz-bot-api.nginx.conf.example) 放进该站的 `server { ... }` 内、其他正则 location 之前。将示例 IP `192.0.2.10` 替换为 B 的实际固定出口 IP。该示例假设 B 直连 A，若有 CDN 或上游代理，使用直连源站的 HTTPS 域名。不要把 8081 暴露到公网。
 
 ```bash
-git clone --single-branch --branch feature/tz-server-ledger https://github.com/dayou0168/telegram-ledger-bot.git /opt/tz-ledger
-cd /opt/tz-ledger
-ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:18081:127.0.0.1:8081 tz-bot-core
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-前台测试时 SSH 会持续运行。确认连接后按 Ctrl+C 停止前台测试，再安装 [systemd 服务](../deploy/tz-bot-tunnel.service)。服务使用非交互式 SSH 登录。
-
-```bash
-install -m 644 deploy/tz-bot-tunnel.service /etc/systemd/system/tz-bot-tunnel.service
-systemctl daemon-reload
-systemctl enable --now tz-bot-tunnel.service
-systemctl status tz-bot-tunnel.service --no-pager
-```
-
-### 已有 HTTPS 入口
-
-将 `TZ_BOT_API_BASE` 填成直接到达 TZ Bot API 的 HTTPS 根地址，例如 `https://bot-api.example.com`。保留请求路径，关闭该入口的请求路径日志，避免记录 Token。反代读取超时可设为 65 秒，允许来自 B 的请求。程序拒绝跟随跳转。无需填写 `/bot`、Token 或具体方法。后台、MTProto 和公共链接端口都不能替代 Bot API。
+B 上的 `TZ_BOT_API_BASE` 填该网站的 HTTPS 根地址，例如 `https://tz.example.com`。不加 `/bot`、Token 或方法名。Bot API 请求路径含 Token，代理各层均应避免记录完整路径。若已有旧配置，将原来的回环地址换成此 HTTPS 地址。A 的 Core 无需再次重启。
 
 ## 3. 在 B 启动独立实例
 
+首次安装在 B 单独检出代码，已检出时跳过第一行。
+
 ```bash
+git clone --single-branch --branch feature/tz-server-ledger https://github.com/dayou0168/telegram-ledger-bot.git /opt/tz-ledger
 cd /opt/tz-ledger
 bash deploy/tz-ledger.sh init
 vi deploy/tz-ledger.env
@@ -98,7 +75,7 @@ vi deploy/tz-ledger.env
 | `TZ_BOT_TOKEN` | 必填，TZ 的 BotFather 新签发的 Token |
 | `TZ_HOST_USER_ID` | 必填，你在 TZ 的数字用户 ID |
 | `TZ_BOT_USERNAME` | 可选，机器人用户名。填写后启动时核对 |
-| `TZ_BOT_API_BASE` | 本地转发保持 `http://127.0.0.1:18081`，或使用上面的 HTTPS 入口 |
+| `TZ_BOT_API_BASE` | 必填，A 上的 HTTPS 根地址 |
 | `TZ_DEFAULT_OPERATOR_USER_IDS` | 可选，多个 TZ 用户 ID 用英文逗号分隔 |
 | `TZ_BILL_URL` | 可选，单独的账单域名，例如 `https://tz-bill.example.com`，在 B 反代至 `http://127.0.0.1:18082` |
 | `TZ_WATCHER_URL`、`TZ_WATCHER_BOT_ID`、`TZ_WATCHER_SECRET` | 仅使用地址监听时填写。可以共用现有 watcher 服务，为 TZ 单独注册 ID 和密钥，三个变量一起填 |
@@ -144,7 +121,7 @@ bash deploy/tz-ledger.sh logs
 
 | 现象 | 检查 |
 | --- | --- |
-| `getMe` 连接失败 | A 是否监听 8081，B 上的隧道是否常驻，或 HTTPS 是否直达 Bot API |
+| `getMe` 连接失败 | 核对 A 的 8081 监听、证书、反代规则和 B 的出口 IP |
 | `ACCESS_TOKEN_INVALID` | 是否使用了同一台 TZ Core 签发的 Token |
 | `409` 或 Webhook 提示 | 核对是否有其他程序正在拉取，或该 Token 已配置 Webhook。建议为新实例单独创建机器人 |
 | 可私聊，群里无响应 | 核对超级群、`/setprivacy`、`TZ_HOST_USER_ID` 及是否由有权限的人发出“开始” |
@@ -157,6 +134,6 @@ bash deploy/tz-ledger.sh logs
 bash deploy/tz-ledger.sh stop
 ```
 
-`stop` 只停止独立 TZ 项目的容器，保留数据卷。使用专用隧道时可另行执行 `systemctl disable --now tz-bot-tunnel.service`。
+`stop` 只停止独立 TZ 项目的容器，保留数据卷。
 
 开发测试可在 `go-ledger` 目录运行 `go test -run '^TestTZ' ./...`。完整数据库测试需分别将 `TEST_DATABASE_URL` 和 `TEST_TZ_DATABASE_URL` 指向两个独立的临时测试库，后者首次启动需空库。请勿使用线上数据库运行测试。

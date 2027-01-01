@@ -33,14 +33,14 @@ services:
       args:
         APP: ledger-bot
     restart: unless-stopped
-    # Reach the SSH forward and PostgreSQL via host loopback on Linux.
+    # Reach the dedicated PostgreSQL instance via host loopback on Linux.
     network_mode: host
     depends_on:
       tz-postgres:
         condition: service_healthy
     environment:
       BOT_PLATFORM: tz-server
-      TELEGRAM_API_BASE: ${TZ_BOT_API_BASE:-http://127.0.0.1:18081}
+      TELEGRAM_API_BASE: ${TZ_BOT_API_BASE:?set the HTTPS origin of your TZ Bot API}
       TELEGRAM_BOT_TOKEN: ${TZ_BOT_TOKEN:?set TZ_BOT_TOKEN issued by TZ BotFather}
       TELEGRAM_BOT_USERNAME: ${TZ_BOT_USERNAME:-}
       BOT_HOST_USER_ID: ${TZ_HOST_USER_ID:?set your TZ user ID}

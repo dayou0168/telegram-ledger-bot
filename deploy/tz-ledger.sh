@@ -18,7 +18,7 @@ init_settings() {
         -e "s/^TZ_ADMIN_SESSION_SECRET=$/TZ_ADMIN_SESSION_SECRET=$session/" \
         deploy/tz-ledger.env.example > "$settings"
   )
-  printf '已生成 %s，请填写 TZ_BOT_TOKEN 和 TZ_HOST_USER_ID。\n' "$settings"
+  printf '已生成 %s，请填写 TZ_BOT_API_BASE、TZ_BOT_TOKEN 和 TZ_HOST_USER_ID。\n' "$settings"
 }
 
 compose() {
