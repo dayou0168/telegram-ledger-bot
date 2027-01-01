@@ -13,6 +13,12 @@ import (
 )
 
 func (b *Bot) handlePrivateShortcut(ctx context.Context, msg telegram.Message, user storage.User, text string) (bool, error) {
+	if b.cfg.TZServer {
+		switch strings.TrimSpace(text) {
+		case "✍开始记账", "开始记账", "📃详细说明", "详细说明":
+			return true, b.sendPrivateText(ctx, msg.Chat.ID, msg.MessageID, tzPrivateHelp)
+		}
+	}
 	switch strings.TrimSpace(text) {
 	case "✍开始记账", "开始记账":
 		return true, b.sendPrivateText(ctx, msg.Chat.ID, msg.MessageID, privateStartHelp())
@@ -44,7 +50,11 @@ func (b *Bot) sendUIDLookup(ctx context.Context, chatID, replyTo, userID int64) 
 		ResizeKeyboard:  true,
 		OneTimeKeyboard: true,
 	}
-	text := fmt.Sprintf("你的 Telegram UID：%d\n\n可以点击下方按钮选择用户获取 UID，也可以让对方私聊机器人发送“我的ID”。", userID)
+	platform := "Telegram"
+	if b.cfg.TZServer {
+		platform = "TZ"
+	}
+	text := fmt.Sprintf("你的 %s UID：%d\n\n可以点击下方按钮选择用户获取 UID，也可以让对方私聊机器人发送“我的ID”。", platform, userID)
 	return b.enqueueReliableText(ctx, sendPriorityNormal, "uid_lookup", messageScopedDedupe("uid_lookup", chatID, replyTo), chatID, text, map[string]any{
 		"reply_to_message_id": replyTo,
 		"reply_markup":        keyboard,

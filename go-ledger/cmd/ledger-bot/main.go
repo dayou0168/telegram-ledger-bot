@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"os"
 	"os/signal"
@@ -21,12 +22,41 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	checkTZ := flag.Bool("tz-check", false, "verify TZ bot identity and webhook state without polling or opening a database")
+	flag.Parse()
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
 
-	db, err := storage.Open(ctx, cfg.DatabaseURL)
+	if *checkTZ && !cfg.TZServer {
+		log.Fatal("-tz-check requires BOT_PLATFORM=tz-server")
+	}
+	var tg *telegram.Client
+	var db *storage.Store
+	if cfg.TZServer {
+		tg, err = telegram.NewTZClient(cfg.TelegramAPIBase, cfg.TelegramBotToken, cfg.RequestTimeout)
+		if err != nil {
+			log.Fatal(err)
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		me, checkErr := tg.CheckTZ(checkCtx, cfg.TelegramUsername)
+		cancel()
+		if checkErr != nil {
+			log.Fatalf("TZ Bot API: %v", checkErr)
+		}
+		log.Printf("TZ Bot API verified @%s (ID %d), webhook inactive", me.Username, me.ID)
+		if cfg.HostUserID <= 0 || cfg.HostUserID == me.ID {
+			log.Fatal("set BOT_HOST_USER_ID to your own TZ user ID")
+		}
+		if *checkTZ {
+			return
+		}
+		db, err = storage.OpenTZ(ctx, cfg.DatabaseURL, me.ID)
+	} else {
+		tg = telegram.NewClient(cfg.TelegramAPIBase, cfg.TelegramBotToken, cfg.RequestTimeout)
+		db, err = storage.Open(ctx, cfg.DatabaseURL)
+	}
 	if err != nil {
 		log.Fatalf("open storage: %v", err)
 	}
@@ -60,7 +90,6 @@ func main() {
 		}
 	}
 
-	tg := telegram.NewClient(cfg.TelegramAPIBase, cfg.TelegramBotToken, cfg.RequestTimeout)
 	tronClient := tron.NewClient(cfg.TronAPIBase, cfg.TronAPIKey, cfg.RequestTimeout)
 	p2pClient := p2p.NewClient(cfg.P2PAPIBase, cfg.P2PFrontAPI, cfg.RequestTimeout)
 

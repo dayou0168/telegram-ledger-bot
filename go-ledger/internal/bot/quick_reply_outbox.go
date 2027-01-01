@@ -131,6 +131,19 @@ func (b *Bot) sendQuickReplyOutbox(ctx context.Context, item storage.QuickReplyO
 		if guard.Lost() {
 			return telegram.Message{}, errQuickReplyLeaseLost
 		}
+		if b.cfg.TZServer {
+			source, err := b.tzSource(opCtx, item.SourceChatID, item.SourceMessageID)
+			if err != nil {
+				return telegram.Message{}, err
+			}
+			if source == nil || source.From.ID != item.ActorUserID {
+				return telegram.Message{}, &telegram.Error{Endpoint: "copyMessage", ErrorCode: 400, Description: "TZ reply source unavailable"}
+			}
+			if guard.Lost() {
+				return telegram.Message{}, errQuickReplyLeaseLost
+			}
+			return b.tg.SendTZCopy(opCtx, item.TargetChatID, *source, cloneSendOptions(opts))
+		}
 		return b.tg.CopyMessage(opCtx, item.TargetChatID, item.SourceChatID, item.SourceMessageID, cloneSendOptions(opts))
 	})
 	if errors.Is(err, errQuickReplyLeaseLost) {

@@ -18,6 +18,10 @@ func (b *Bot) handleBusinessMode(ctx context.Context, msg telegram.Message, user
 	} else if !ok {
 		return b.enqueueReplyText(ctx, sendPriorityNormal, "business_mode_denied", msg.Chat.ID, msg.MessageID, "没有上课/下课权限。", nil, now)
 	}
+	if b.cfg.TZServer {
+		return b.enqueueReplyText(ctx, sendPriorityNormal, "tz_permissions", msg.Chat.ID, msg.MessageID,
+			"TZ 暂不支持机器人修改全员发言权限，请在群管理中操作。", nil, now)
+	}
 	if err := b.store.SetGroupBusinessOpen(ctx, msg.Chat.ID, open, now); err != nil {
 		return err
 	}

@@ -41,6 +41,9 @@ func (b *Bot) sendAddressWatchMenu(ctx context.Context, chatID, ownerID, replyTo
 }
 
 func (b *Bot) handleAddressWatchCallback(ctx context.Context, cb telegram.CallbackQuery) error {
+	if b.cfg.TZServer && !b.cfg.ChainWatcherEnabled() {
+		return b.tg.AnswerCallback(ctx, cb.ID, "此 TZ 实例尚未配置地址监听服务。")
+	}
 	if cb.Message == nil {
 		return b.tg.AnswerCallback(ctx, cb.ID, "")
 	}
@@ -312,6 +315,9 @@ func (b *Bot) toggleAddressWatchSetting(ctx context.Context, cb telegram.Callbac
 }
 
 func (b *Bot) addWatchFromPrivate(ctx context.Context, msg telegram.Message, user storage.User, address, label string, now time.Time) error {
+	if b.cfg.TZServer && !b.cfg.ChainWatcherEnabled() {
+		return b.sendPrivateText(ctx, msg.Chat.ID, msg.MessageID, "此 TZ 实例尚未配置地址监听服务。")
+	}
 	if !isTRC20Address(address) {
 		return b.enqueueReplyText(ctx, sendPriorityNormal, "watch_add_bad_address", msg.Chat.ID, msg.MessageID, "地址格式不支持。USDT 监听当前只支持 TRC20 的 T 开头地址。", nil, now)
 	}

@@ -1,5 +1,7 @@
 # Telegram 群组记账机器人
 
+> **TZ Server 独立实例**　请先看 [两台服务器部署与验收](docs/tz-server.md)。TZ 版从本分支源码构建，使用独立的 BotFather 账号、账本、配置和端口。现有 Telegram 实例可继续运行。下文为原 Telegram 版说明，TZ 模式的功能差异以部署指南为准。
+
 这是 Telegram 记账机器人 Go/PostgreSQL 主线；当前源码版本为 v2.5.2。正式镜像、tag 和 Release 只由显式发布 workflow 产生，生产部署使用 PostgreSQL、GHCR 镜像和共享 `ledger-chain-watcher` 链上监听服务。
 
 v2.5.2 发布说明见 [docs/releases/v2.5.2.md](docs/releases/v2.5.2.md)。本版将 USDT/TRX 提醒阈值完全分离，并默认关闭旧地址被意外启用的 TRX 提醒。

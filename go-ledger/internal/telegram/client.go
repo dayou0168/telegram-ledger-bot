@@ -16,6 +16,7 @@ import (
 )
 
 type Client struct {
+	tz      bool
 	baseURL string
 	token   string
 	http    *http.Client
@@ -62,6 +63,9 @@ func (c *Client) GetUpdates(ctx context.Context, offset int64, timeout time.Dura
 	}
 	values.Set("timeout", strconv.Itoa(int(timeout.Seconds())))
 	values.Set("allowed_updates", `["message","callback_query","my_chat_member","chat_member"]`)
+	if c.tz {
+		values.Set("allowed_updates", `["message","callback_query"]`)
+	}
 	var result []Update
 	err := c.call(ctx, http.MethodGet, "getUpdates", values, nil, &result)
 	return result, err
@@ -267,7 +271,7 @@ func (c *Client) callMultipart(ctx context.Context, endpoint string, fields map[
 		return err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -292,7 +296,7 @@ func (c *Client) callMultipart(ctx context.Context, endpoint string, fields map[
 		return &Error{
 			Endpoint:    endpoint,
 			ErrorCode:   wrapper.ErrorCode,
-			Description: wrapper.Description,
+			Description: c.redact(wrapper.Description),
 			RetryAfter:  wrapper.Parameters.RetryAfter,
 		}
 	}
@@ -324,7 +328,7 @@ func (c *Client) call(ctx context.Context, method, endpoint string, query url.Va
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -349,7 +353,7 @@ func (c *Client) call(ctx context.Context, method, endpoint string, query url.Va
 		return &Error{
 			Endpoint:    endpoint,
 			ErrorCode:   wrapper.ErrorCode,
-			Description: wrapper.Description,
+			Description: c.redact(wrapper.Description),
 			RetryAfter:  wrapper.Parameters.RetryAfter,
 		}
 	}

@@ -12,6 +12,7 @@ import (
 const Version = "2.5.2"
 
 type Config struct {
+	TZServer         bool
 	TelegramBotToken string
 	TelegramAPIBase  string
 	TelegramUsername string
@@ -176,6 +177,22 @@ func Load() (Config, error) {
 		cfg.AdminWebCookieSecure = boolEnv("ADMIN_WEB_COOKIE_SECURE", false)
 	} else {
 		cfg.AdminWebCookieSecure = strings.HasPrefix(strings.ToLower(cfg.PublicBillBaseURL), "https://")
+	}
+	switch strings.ToLower(env("BOT_PLATFORM", "telegram")) {
+	case "telegram":
+	case "tz-server":
+		cfg.TZServer = true
+		// TZ must never inherit the public Telegram API endpoint or the default ledger database.
+		cfg.TelegramAPIBase = strings.TrimSpace(os.Getenv("TELEGRAM_API_BASE"))
+		if cfg.TelegramAPIBase == "" {
+			return cfg, errors.New("tz-server requires an explicit TELEGRAM_API_BASE")
+		}
+		cfg.DatabaseURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
+		if (cfg.ChainWatcherURL != "" || cfg.ChainWatcherBotID != "" || cfg.ChainWatcherSecret != "") && !cfg.ChainWatcherEnabled() {
+			return cfg, errors.New("TZ watcher requires its own URL, bot ID and secret")
+		}
+	default:
+		return cfg, errors.New("BOT_PLATFORM must be telegram or tz-server")
 	}
 	if cfg.TelegramBotToken == "" {
 		return cfg, errors.New("TELEGRAM_BOT_TOKEN is required")

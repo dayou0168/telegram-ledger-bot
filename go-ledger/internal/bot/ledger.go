@@ -89,6 +89,11 @@ func (b *Bot) handleLedger(ctx context.Context, msg telegram.Message, user stora
 		return b.enqueueLedgerTraceText(ctx, sendPriorityNormal, "ledger_inactive", msg.Chat.ID, msg.MessageID, ledgerInactiveText, nil, now)
 	}
 
+	if ok, err := b.resolveTZSubject(ctx, &msg); err != nil {
+		return err
+	} else if !ok {
+		return b.enqueueLedgerTraceText(ctx, sendPriorityNormal, "tz_unknown_subject", msg.Chat.ID, msg.MessageID, tzUnknownSubject, nil, now)
+	}
 	effectiveAmount := new(big.Rat).Set(cmd.Amount)
 	if cmd.Multiplier != nil {
 		effectiveAmount.Mul(effectiveAmount, cmd.Multiplier)
@@ -308,6 +313,11 @@ func (b *Bot) handleOperatorCommand(ctx context.Context, msg telegram.Message, u
 	if !add && !remove {
 		return nil
 	}
+	if ok, err := b.resolveTZSubject(ctx, &msg); err != nil {
+		return err
+	} else if !ok {
+		return b.enqueueLedgerTraceText(ctx, sendPriorityNormal, "tz_unknown_operator", msg.Chat.ID, msg.MessageID, tzUnknownSubject, nil, now)
+	}
 	targets, missing, err := b.operatorTargets(ctx, msg, text)
 	if err != nil {
 		return err
@@ -481,6 +491,13 @@ func (b *Bot) renderBillMessageWithGroup(ctx context.Context, group storage.Grou
 		return "", nil, err
 	}
 	doneRender := measurePerfStage(ctx, "bill_render")
+	if b.cfg.TZServer {
+		// Keep the stored and cached IDs for undo, omit t.me links on TZ.
+		data.Records = append([]storage.Record(nil), data.Records...)
+		for i := range data.Records {
+			data.Records[i].SourceMessageID = 0
+		}
+	}
 	text := buildBillTextFromSummary(group, data, b.loc, prefix)
 	doneRender()
 	opts := map[string]any{

@@ -215,6 +215,10 @@ func (b *Bot) Run(ctx context.Context) error {
 }
 
 func (b *Bot) telegramInboxStreamKey() string {
+	if b.cfg.TZServer {
+		id, _, _ := strings.Cut(b.cfg.TelegramBotToken, ":")
+		return "tz:bot:" + id
+	}
 	sum := sha256.Sum256([]byte(strings.TrimSpace(b.cfg.TelegramBotToken)))
 	return "bot:" + hex.EncodeToString(sum[:16])
 }
@@ -379,6 +383,18 @@ func (b *Bot) handleMessage(ctx context.Context, msg telegram.Message) error {
 	if err := b.observeMessageUsers(ctx, msg, user.ID, eventTime); err != nil {
 		return err
 	}
+	if b.cfg.TZServer {
+		if _, bind := tzGroupBinding(text); bind {
+			b.invalidateGroupCache(msg.Chat.ID)
+			return b.enqueueReplyText(ctx, sendPriorityNormal, "tz_bind", msg.Chat.ID, msg.MessageID, "已绑定账本群名「"+msg.Chat.Title+"」。群编号 "+formatID(msg.Chat.ID), nil, now)
+		}
+		if msg.ReplyTo != nil && (msg.ReplyTo.Chat.ID != msg.Chat.ID || msg.ReplyTo.MessageID <= 0 || msg.ReplyTo.EphemeralID != 0) {
+			if command == "ledger_record" || command == "ledger_undo" || command == "operator_write" {
+				return b.enqueueLedgerTraceText(ctx, sendPriorityNormal, "tz_bad_reply", msg.Chat.ID, msg.MessageID, tzUnknownSubject, nil, now)
+			}
+			return nil
+		}
+	}
 	if msg.ReplyTo != nil {
 		b.notifyBroadcastReplyAsync(ctx, msg, user)
 	}
@@ -479,12 +495,18 @@ func (b *Bot) handlePrivateMessage(ctx context.Context, msg telegram.Message, us
 		return b.sendPrivateMenu(ctx, msg.Chat.ID, msg.MessageID)
 	}
 	if text == "我的ID" || strings.EqualFold(text, "id") || text == "/id" {
+		if b.cfg.TZServer {
+			return b.sendPrivateText(ctx, msg.Chat.ID, msg.MessageID, "你的 TZ ID："+formatID(user.ID))
+		}
 		return b.enqueueReplyText(ctx, sendPriorityNormal, "private_my_id", msg.Chat.ID, msg.MessageID, fmt.Sprintf("你的 Telegram ID：%d", user.ID), nil, now)
 	}
 	if address, ok := parseTRXAddressQuery(text); ok {
 		return b.handleTRXAddressQuery(ctx, msg, address)
 	}
 	if text == "🔔地址监听" || text == "地址监听" || text == "监听地址" {
+		if b.cfg.TZServer && !b.cfg.ChainWatcherEnabled() {
+			return b.sendPrivateText(ctx, msg.Chat.ID, msg.MessageID, "此 TZ 实例尚未配置地址监听服务。")
+		}
 		return b.sendAddressWatchMenu(ctx, msg.Chat.ID, user.ID, msg.MessageID)
 	}
 	if handled, err := b.handlePrivateShortcut(ctx, msg, user, text); handled || err != nil {

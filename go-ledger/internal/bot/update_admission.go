@@ -238,7 +238,15 @@ func (a *updateAdmission) signal(ch chan struct{}) {
 func (b *Bot) persistTelegramUpdateBatch(ctx context.Context, updates []telegram.Update) (int64, error) {
 	now := time.Now().In(b.loc)
 	items := make([]storage.TelegramInboxUpdate, 0, len(updates))
+	titles := make(map[int64]string)
 	for _, update := range updates {
+		if b.cfg.TZServer {
+			normalized, err := b.prepareTZUpdate(ctx, update, titles)
+			if err != nil {
+				return 0, fmt.Errorf("prepare TZ update %d: %w", update.UpdateID, err)
+			}
+			update = normalized
+		}
 		if err := b.observeTelegramUpdateIdentityAtIngress(ctx, update, now); err != nil {
 			return 0, fmt.Errorf("observe update %d identity: %w", update.UpdateID, err)
 		}

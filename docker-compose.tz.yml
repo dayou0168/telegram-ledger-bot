@@ -1,0 +1,69 @@
+# Linux. Starts a separate ledger on the bot host. The remote TZ Core is not part of this project.
+name: tz-ledger
+
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  tz-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tz_ledger
+      POSTGRES_USER: tz_ledger
+      POSTGRES_PASSWORD: ${TZ_LEDGER_DB_PASSWORD:?run bash deploy/tz-ledger.sh init}
+    volumes:
+      - tz_pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${TZ_LEDGER_DB_PORT:-25432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tz_ledger -d tz_ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *log
+
+  tz-bot:
+    build:
+      context: ./go-ledger
+      dockerfile: Dockerfile
+      args:
+        APP: ledger-bot
+    restart: unless-stopped
+    # Reach the SSH forward and PostgreSQL via host loopback on Linux.
+    network_mode: host
+    depends_on:
+      tz-postgres:
+        condition: service_healthy
+    environment:
+      BOT_PLATFORM: tz-server
+      TELEGRAM_API_BASE: ${TZ_BOT_API_BASE:-http://127.0.0.1:18081}
+      TELEGRAM_BOT_TOKEN: ${TZ_BOT_TOKEN:?set TZ_BOT_TOKEN issued by TZ BotFather}
+      TELEGRAM_BOT_USERNAME: ${TZ_BOT_USERNAME:-}
+      BOT_HOST_USER_ID: ${TZ_HOST_USER_ID:?set your TZ user ID}
+      DEFAULT_OPERATOR_USER_IDS: ${TZ_DEFAULT_OPERATOR_USER_IDS:-}
+      DATABASE_URL: "postgres://tz_ledger:${TZ_LEDGER_DB_PASSWORD:?missing TZ database password}@127.0.0.1:${TZ_LEDGER_DB_PORT:-25432}/tz_ledger?sslmode=disable"
+      BOT_TIMEZONE: Asia/Shanghai
+      BOT_POLL_TIMEOUT: "30"
+      BOT_REQUEST_TIMEOUT: "55"
+      ADMIN_WEB_HOST: 127.0.0.1
+      ADMIN_WEB_PORT: ${TZ_LEDGER_WEB_PORT:-18082}
+      ADMIN_WEB_ENABLED: "1"
+      ADMIN_SESSION_SECRET: ${TZ_ADMIN_SESSION_SECRET:?run bash deploy/tz-ledger.sh init}
+      PUBLIC_BILL_BASE_URL: ${TZ_BILL_URL:-}
+      CHAIN_WATCHER_URL: ${TZ_WATCHER_URL:-}
+      CHAIN_WATCHER_BOT_ID: ${TZ_WATCHER_BOT_ID:-}
+      CHAIN_WATCHER_SECRET: ${TZ_WATCHER_SECRET:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${TZ_LEDGER_WEB_PORT:-18082}/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    logging: *log
+
+volumes:
+  tz_pgdata:

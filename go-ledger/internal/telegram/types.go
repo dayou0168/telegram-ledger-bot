@@ -9,6 +9,7 @@ type Update struct {
 }
 
 type Message struct {
+	EphemeralID     int64           `json:"ephemeral_message_id,omitempty"`
 	MessageID       int64           `json:"message_id"`
 	Date            int64           `json:"date,omitempty"`
 	From            *User           `json:"from,omitempty"`

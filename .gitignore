@@ -1,4 +1,5 @@
 .env
+/deploy/tz-ledger.env
 *.db
 *.db-shm
 *.db-wal

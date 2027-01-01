@@ -29,7 +29,14 @@ func (b *Bot) notifyBroadcastReplyAsync(ctx context.Context, msg telegram.Messag
 		if !ok || delivery.OperatorUserID == 0 {
 			return
 		}
-		delivery = b.tryReplaceBroadcastDelivery(jobCtx, delivery, *msg.ReplyTo)
+		if b.cfg.TZServer {
+			// TZ replies carry no original media. Suppress unsupported replacement
+			// and official Telegram deep links in the notification copy.
+			msg.Chat.ID = 0
+			msg.Chat.Username = ""
+		} else {
+			delivery = b.tryReplaceBroadcastDelivery(jobCtx, delivery, *msg.ReplyTo)
+		}
 		broadcastSender := b.broadcastDeliverySenderLabel(jobCtx, delivery)
 		payload, payloadOK := broadcastReplyPayload(msg, user, delivery, broadcastSender)
 		if !payloadOK {
@@ -37,16 +44,17 @@ func (b *Bot) notifyBroadcastReplyAsync(ctx context.Context, msg telegram.Messag
 		}
 		for recipient := range b.broadcastReplyRecipients(jobCtx, delivery.OperatorUserID) {
 			keyboard := broadcastReplyKeyboard(msg, delivery, b.canQuickReplyDelivery(jobCtx, recipient, delivery))
+			options := map[string]any{"parse_mode": "HTML"}
+			if !b.cfg.TZServer || len(keyboard.InlineKeyboard) > 0 {
+				options["reply_markup"] = keyboard
+			}
 			var replyToUpstreamID int64
 			if upstream, upstreamOK, upstreamErr := b.store.GetBroadcastUpstreamMessage(jobCtx, delivery.SourceChatID, delivery.SourceMessageID, recipient); upstreamErr != nil {
 				log.Printf("load broadcast upstream reply target: %v", upstreamErr)
 			} else if upstreamOK {
 				replyToUpstreamID = upstream.ID
 			}
-			if err := b.enqueueReliablePayload(jobCtx, sendPriorityNormal, "broadcast_reply_notice", fmt.Sprintf("broadcast_reply_notice:%d:%d:%d", recipient, chatID, msg.MessageID), recipient, payload, map[string]any{
-				"parse_mode":   "HTML",
-				"reply_markup": keyboard,
-			}, reliableMessageRef{}, replyToUpstreamID, time.Now().In(b.loc)); err != nil {
+			if err := b.enqueueReliablePayload(jobCtx, sendPriorityNormal, "broadcast_reply_notice", fmt.Sprintf("broadcast_reply_notice:%d:%d:%d", recipient, chatID, msg.MessageID), recipient, payload, options, reliableMessageRef{}, replyToUpstreamID, time.Now().In(b.loc)); err != nil {
 				log.Printf("enqueue broadcast reply notice: %v", err)
 			}
 		}
@@ -169,7 +177,7 @@ func broadcastReplyKeyboard(msg telegram.Message, delivery storage.BroadcastDeli
 	if quickReply {
 		rows = append(rows, []telegram.InlineKeyboardButton{{Text: "快速回复", CallbackData: "br:q:" + formatID(delivery.ID)}})
 	}
-	if delivery.Mode != "chat" {
+	if delivery.Mode != "chat" && msg.Chat.ID != 0 {
 		rows = append(rows, replyLinkButtons(msg, delivery))
 	}
 	return telegram.InlineKeyboardMarkup{InlineKeyboard: rows}
@@ -186,7 +194,7 @@ func (b *Bot) exitQuickReply(ctx context.Context, msg telegram.Message, user sto
 		if err != nil {
 			return err
 		}
-		_, err = b.sendText(ctx, sendPriorityNormal, msg.Chat.ID, formatBroadcastReadyText(restored.TargetName, len(targets), restored.NotifyAll), map[string]any{
+		_, err = b.sendText(ctx, sendPriorityNormal, msg.Chat.ID, b.formatBroadcastReadyText(restored.TargetName, len(targets), restored.NotifyAll), map[string]any{
 			"reply_markup": broadcastSessionKeyboard(restored.TargetName, restored.NotifyAll),
 		})
 		return err

@@ -100,20 +100,20 @@ func (b *Bot) handleClearLedgerCallback(ctx context.Context, cb telegram.Callbac
 		return err
 	}
 	if !ok || ticket.ConsumedAt != nil {
-		return b.tg.AnswerCallback(ctx, cb.ID, "纭宸插け鏁?")
+		return b.tg.AnswerCallback(ctx, cb.ID, "确认已失效")
 	}
 	if ticket.ChatID != cb.Message.Chat.ID || ticket.RequestedByUserID != cb.From.ID {
-		return b.tg.AnswerCallback(ctx, cb.ID, "杩欎笉鏄綘鐨勬竻璐︾‘璁?")
+		return b.tg.AnswerCallback(ctx, cb.ID, "这不是你的清账确认")
 	}
 	if !ticket.ExpiresAt.After(now) {
-		return b.tg.AnswerCallback(ctx, cb.ID, "纭宸茶繃鏈燂紝璇烽噸鏂板彂閫佹竻璐︽寚浠?")
+		return b.tg.AnswerCallback(ctx, cb.ID, "确认已过期，请重新发送清账指令")
 	}
 	allowed, err := b.canUseLedgerFresh(ctx, cb.Message.Chat.ID, cb.From.ID)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return b.tg.AnswerCallback(ctx, cb.ID, "娌℃湁娓呴櫎璐﹀崟鏉冮檺")
+		return b.tg.AnswerCallback(ctx, cb.ID, "没有清除账单权限。")
 	}
 	group, err := b.store.GetGroup(ctx, cb.Message.Chat.ID)
 	if err != nil {
@@ -122,7 +122,7 @@ func (b *Bot) handleClearLedgerCallback(ctx context.Context, cb telegram.Callbac
 	if !groupAccountingActive(group, now) || group.ActivePeriodStartedAt.IsZero() ||
 		currentLedgerDayKey(group, now) != ticket.DayKey ||
 		!group.ActivePeriodStartedAt.Equal(ticket.ActivePeriodStartedAt) {
-		return b.tg.AnswerCallback(ctx, cb.ID, "璐︽湡宸插彉鍖栵紝璇烽噸鏂扮‘璁?")
+		return b.tg.AnswerCallback(ctx, cb.ID, "账期已变化，请重新确认")
 	}
 	result, err := b.store.ConsumeLedgerClearTicketAndDelete(ctx, tokenHash, cb.Message.Chat.ID, cb.From.ID,
 		b.perms.HasGlobalLedgerAccess(cb.From.ID), group, now)

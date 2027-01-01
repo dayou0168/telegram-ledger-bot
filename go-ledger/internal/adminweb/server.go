@@ -345,6 +345,10 @@ func (s *Server) bill(w http.ResponseWriter, r *http.Request) {
 	}
 	summary := accumulator.Summary()
 	for _, record := range page.Records {
+		if s.cfg.TZServer {
+			// TZ message IDs have no corresponding public Telegram URL.
+			record.SourceMessageID = 0
+		}
 		if record.Kind == "deposit" {
 			summary.Deposits = append(summary.Deposits, record)
 		} else if record.Kind == "payout" {

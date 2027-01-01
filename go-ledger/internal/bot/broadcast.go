@@ -341,7 +341,7 @@ func (b *Bot) setBroadcastTargets(ctx context.Context, cb telegram.CallbackQuery
 	if err := b.tg.AnswerCallback(ctx, cb.ID, "已选择"); err != nil {
 		return err
 	}
-	ready, err := b.sendText(ctx, sendPriorityNormal, cb.Message.Chat.ID, formatBroadcastReadyText(name, len(chatIDs), false), map[string]any{
+	ready, err := b.sendText(ctx, sendPriorityNormal, cb.Message.Chat.ID, b.formatBroadcastReadyText(name, len(chatIDs), false), map[string]any{
 		"reply_to_message_id": cb.Message.MessageID,
 		"reply_markup":        broadcastSessionKeyboard(name, false),
 	})
@@ -373,7 +373,7 @@ func (b *Bot) toggleBroadcastNotifyAll(ctx context.Context, cb telegram.Callback
 	if err != nil {
 		return err
 	}
-	_, err = b.editText(ctx, cb.Message.Chat.ID, cb.Message.MessageID, formatBroadcastReadyText(state.TargetName, len(targets), state.NotifyAll), map[string]any{
+	_, err = b.editText(ctx, cb.Message.Chat.ID, cb.Message.MessageID, b.formatBroadcastReadyText(state.TargetName, len(targets), state.NotifyAll), map[string]any{
 		"reply_markup": broadcastReadyKeyboard(state.NotifyAll),
 	})
 	return err
@@ -468,7 +468,7 @@ func (b *Bot) handleBroadcastMaterial(ctx context.Context, msg telegram.Message,
 			jobDone <- nil
 			return
 		}
-		success, failed := b.copyBroadcast(jobCtx, operatorID, sourceChatID, sourceMessageID, targets, mode, targetName, notifyAll)
+		success, failed := b.copyBroadcast(jobCtx, operatorID, msg, targets, mode, targetName, notifyAll)
 		if err := enqueueResult(jobCtx, formatBroadcastResultText(success, failed), time.Now().In(b.loc)); err != nil {
 			jobDone <- err
 			return
@@ -580,7 +580,8 @@ func intersectChatIDs(original []int64, allowed []int64) []int64 {
 	return filtered
 }
 
-func (b *Bot) copyBroadcast(ctx context.Context, operatorID, fromChatID, messageID int64, targets []storage.Group, mode, targetName string, notifyAll bool) (int, int) {
+func (b *Bot) copyBroadcast(ctx context.Context, operatorID int64, source telegram.Message, targets []storage.Group, mode, targetName string, notifyAll bool) (int, int) {
+	fromChatID, messageID := source.Chat.ID, source.MessageID
 	success := 0
 	failed := 0
 	now := time.Now().In(b.loc)
@@ -593,7 +594,15 @@ func (b *Bot) copyBroadcast(ctx context.Context, operatorID, fromChatID, message
 			success++
 			continue
 		}
-		targetMsg, err := b.copyMessageWithPriority(ctx, sendPriorityBulk, target.ChatID, fromChatID, messageID, nil)
+		var targetMsg telegram.Message
+		var err error
+		if b.cfg.TZServer {
+			targetMsg, err = b.sendGateway.Do(ctx, sendPriorityBulk, target.ChatID, func(sendCtx context.Context) (telegram.Message, error) {
+				return b.tg.SendTZCopy(sendCtx, target.ChatID, source, nil)
+			})
+		} else {
+			targetMsg, err = b.copyMessageWithPriority(ctx, sendPriorityBulk, target.ChatID, fromChatID, messageID, nil)
+		}
 		if err != nil {
 			failed++
 			log.Printf("copy broadcast to %d: %v", target.ChatID, err)
@@ -639,10 +648,13 @@ func formatBroadcastResultText(success, failed int) string {
 	return "发送失败，请稍后重试。"
 }
 
-func formatBroadcastReadyText(name string, count int, notifyAll bool) string {
+func (b *Bot) formatBroadcastReadyText(name string, count int, notifyAll bool) string {
 	status := "关闭"
 	if notifyAll {
 		status = "开启"
+	}
+	if b.cfg.TZServer {
+		return fmt.Sprintf("已选择：%s\n目标群：%d 个\n通知所有人：%s\n\n可发送纯文字、图片或文件，保留图片和文件说明。文字样式和原消息按钮不会转发。", name, count, status)
 	}
 	return fmt.Sprintf("已选择：%s\n目标群：%d个\n通知所有人：%s\n\n请直接发送广播内容；文字、图片、图片+文字、文件都会原样复制。底部按钮可切换通知、切换群或结束广播。", name, count, status)
 }
@@ -717,7 +729,7 @@ func (b *Bot) refreshBroadcastSessionKeyboard(ctx context.Context, msg telegram.
 	if err != nil {
 		return err
 	}
-	refresh, err := b.sendText(ctx, sendPriorityNormal, msg.Chat.ID, formatBroadcastReadyText(state.TargetName, len(targets), state.NotifyAll), map[string]any{
+	refresh, err := b.sendText(ctx, sendPriorityNormal, msg.Chat.ID, b.formatBroadcastReadyText(state.TargetName, len(targets), state.NotifyAll), map[string]any{
 		"reply_markup": broadcastSessionKeyboard(state.TargetName, state.NotifyAll),
 	})
 	if err != nil {
