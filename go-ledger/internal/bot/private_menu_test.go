@@ -3,7 +3,7 @@ package bot
 import "testing"
 
 func TestPrivateMenuKeyboardUsesThreeRows(t *testing.T) {
-	keyboard := privateMenuKeyboard()
+	keyboard := (&Bot{}).privateMenuKeyboard()
 	if len(keyboard.Keyboard) != 3 {
 		t.Fatalf("private menu rows = %d, want 3", len(keyboard.Keyboard))
 	}

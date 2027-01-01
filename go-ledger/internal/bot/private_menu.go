@@ -77,6 +77,9 @@ func (b *Bot) sendAdminEntry(ctx context.Context, chatID, replyTo, userID int64)
 	}
 
 	text := "后台管理用于设置群组、广播分组、广播权限、地址监听和广播替换。"
+	if b.cfg.TZServer {
+		text = "后台管理用于设置群组、广播分组和广播权限。"
+	}
 	opts := map[string]any{"reply_to_message_id": replyTo}
 	if b.cfg.PublicBillBaseURL != "" && strings.TrimSpace(b.cfg.AdminSessionSecret) != "" {
 		token, err := adminauth.NewToken()

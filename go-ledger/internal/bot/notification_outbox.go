@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/dayou0168/telegram-ledger-bot/go-ledger/internal/storage"
@@ -159,6 +160,13 @@ func (b *Bot) drainNotificationOutbox(ctx context.Context) {
 }
 
 func (b *Bot) sendOutboxNotification(ctx context.Context, item storage.NotificationOutbox) {
+	// Do not replay queued alerts or watch buttons after a TZ upgrade.
+	if b.cfg.TZServer && (item.Kind == "chain" || item.Kind == "address_watch_menu" || strings.HasPrefix(item.Kind, "watch_")) {
+		if err := b.store.MarkNotificationTerminalFailed(ctx, item.ID, notificationOutboxMaxAttempt, "address watching disabled on TZ", time.Now().In(b.loc)); err != nil {
+			log.Printf("retire stale watch notification %d: %v", item.ID, err)
+		}
+		return
+	}
 	if item.ReplyToUpstreamID > 0 && item.ReplyToMessageID == 0 {
 		upstream, ok, err := b.store.GetBroadcastUpstreamMessageByID(ctx, item.ReplyToUpstreamID)
 		if err != nil {

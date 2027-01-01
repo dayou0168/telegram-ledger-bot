@@ -54,9 +54,6 @@ services:
       ADMIN_WEB_ENABLED: "1"
       ADMIN_SESSION_SECRET: ${TZ_ADMIN_SESSION_SECRET:?run bash deploy/tz-ledger.sh init}
       PUBLIC_BILL_BASE_URL: ${TZ_BILL_URL:-}
-      CHAIN_WATCHER_URL: ${TZ_WATCHER_URL:-}
-      CHAIN_WATCHER_BOT_ID: ${TZ_WATCHER_BOT_ID:-}
-      CHAIN_WATCHER_SECRET: ${TZ_WATCHER_SECRET:-}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${TZ_LEDGER_WEB_PORT:-18082}/health"]
       interval: 15s

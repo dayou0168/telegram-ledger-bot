@@ -78,17 +78,26 @@ vi deploy/tz-ledger.env
 | `TZ_BOT_API_BASE` | 必填，A 上的 HTTPS 根地址 |
 | `TZ_DEFAULT_OPERATOR_USER_IDS` | 可选，多个 TZ 用户 ID 用英文逗号分隔 |
 | `TZ_BILL_URL` | 可选，单独的账单域名，例如 `https://tz-bill.example.com`，在 B 反代至 `http://127.0.0.1:18082` |
-| `TZ_WATCHER_URL`、`TZ_WATCHER_BOT_ID`、`TZ_WATCHER_SECRET` | 仅使用地址监听时填写。可以共用现有 watcher 服务，为 TZ 单独注册 ID 和密钥，三个变量一起填 |
 
-仅群记账可保持账单域名和 watcher 为空。启用网页后，拥有账单链接的人可以查看对应账单，请按需要限制访问。后台仍需从机器人私聊获取一次性登录链接。
+TZ 版不启用 USDT/TRX 地址监听，无需配置监听服务。可正常使用 USDT 记账、汇率换算、下发和手动地址查询。仅群记账可留空账单域名。启用网页后，拥有账单链接的人可以查看对应账单，请按需要限制访问。后台仍需从机器人私聊获取一次性登录链接。
+
+填好配置后，在项目目录用 Docker Compose 启动。先检查连接，成功后再启动数据库和机器人。
 
 ```bash
-bash deploy/tz-ledger.sh check
-bash deploy/tz-ledger.sh start
-bash deploy/tz-ledger.sh logs
+(
+set -e
+compose=(docker compose -p tz-ledger --env-file deploy/tz-ledger.env -f docker-compose.tz.yml)
+"${compose[@]}" config -q
+"${compose[@]}" build tz-bot
+"${compose[@]}" run --rm --no-deps -T tz-bot -tz-check
+"${compose[@]}" up -d --wait --wait-timeout 180
+"${compose[@]}" ps
+)
 ```
 
-`check` 校验 Compose 并构建代码，只调用 TZ 的 `getMe` 和 `getWebhookInfo`，不会消费消息、删除 Webhook 或打开数据库。看到 `TZ Bot API verified` 表示身份和 Webhook 检查通过。它无法判断另一个进程是否也在轮询。每个 Token 只运行一个消费者。
+也可用 `bash deploy/tz-ledger.sh start` 执行相同的 Compose 操作。用 `bash deploy/tz-ledger.sh logs` 查看机器人日志。
+
+`bash deploy/tz-ledger.sh check` 校验 Compose 并构建代码，只调用 TZ 的 `getMe` 和 `getWebhookInfo`，不会消费消息、删除 Webhook 或打开数据库。看到 `TZ Bot API verified` 表示身份和 Webhook 检查通过。它无法判断另一个进程是否也在轮询。每个 Token 只运行一个消费者。
 
 `start` 会自动执行相同的检查，再启动 TZ 的数据库和机器人。第一次使用需空库，程序会绑定机器人 ID。更换同一机器人的 Token 可保留原账和消息进度。检测到已有的未绑定账本或其他 TZ 机器人的数据库时，启动会中止。脚本不调用原版安装器。
 

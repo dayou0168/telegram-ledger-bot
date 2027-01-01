@@ -97,7 +97,7 @@ func New(cfg config.Config, store *storage.Store, tg *telegram.Client, tronClien
 		loc = time.FixedZone("Asia/Shanghai", 8*3600)
 	}
 	var fallbackStore *storage.Store
-	if len(fallbackStores) > 0 {
+	if !cfg.TZServer && len(fallbackStores) > 0 {
 		fallbackStore = fallbackStores[0]
 	}
 	criticalWorkers := cfg.NotifyWorkers / 2
@@ -110,9 +110,7 @@ func New(cfg config.Config, store *storage.Store, tg *telegram.Client, tronClien
 		fallbackStore:         fallbackStore,
 		tg:                    tg,
 		tron:                  tronClient,
-		fallbackTron:          tron.NewPublicFallbackClient(cfg.TronAPIBase, cfg.RequestTimeout),
 		p2p:                   p2pClient,
-		watcher:               chainclient.New(cfg.ChainWatcherURL, cfg.ChainWatcherBotID, cfg.ChainWatcherSecret, cfg.RequestTimeout),
 		perms:                 permissions.NewPolicy(cfg.HostUserID, cfg.DefaultOperatorIDs),
 		loc:                   loc,
 		dispatcher:            worker.NewDispatcher(cfg.QueueSize),
@@ -133,8 +131,6 @@ func New(cfg config.Config, store *storage.Store, tg *telegram.Client, tronClien
 		userTouchCache:        newTTLCache[string](cfg.UserTouchCacheTTL),
 		operatorCache:         newTTLCache[bool](cfg.OperatorCacheTTL),
 		globalCapabilityCache: newGlobalCapabilityCache(cfg.GlobalPermissionCacheTTL, cfg.GlobalPermissionCacheSize),
-		watchTargetCache:      newTTLCache[[]storage.WatchTarget](cfg.WatchCacheTTL),
-		fallbackSubCache:      newTTLCache[[]storage.ChainWatcherSubscription](cfg.WatchCacheTTL),
 		rateBookCache:         newTTLCache[[]p2p.OrderBookEntry](cfg.P2PCacheTTL),
 		privateStates:         newTTLCache[privateState](privateStateTTL),
 		notificationWake:      make(chan struct{}, 1),
@@ -144,9 +140,15 @@ func New(cfg config.Config, store *storage.Store, tg *telegram.Client, tronClien
 		telegramBypassWake:    make(chan struct{}, 1),
 		telegramInboxLease:    telegramInboxLease,
 		telegramLimiter:       newTelegramRateLimiter(),
-		watcherFallback:       newWatcherFallbackControllerWithRecovery(cfg.BotWatcherFailThreshold, cfg.BotFallbackRecoverySuccesses, cfg.BotFallbackRecoveryLag),
 	}
-	bot.fallbackTron.SetMinRequestInterval(cfg.BotFallbackRequestInterval)
+	if !cfg.TZServer {
+		bot.fallbackTron = tron.NewPublicFallbackClient(cfg.TronAPIBase, cfg.RequestTimeout)
+		bot.watcher = chainclient.New(cfg.ChainWatcherURL, cfg.ChainWatcherBotID, cfg.ChainWatcherSecret, cfg.RequestTimeout)
+		bot.watchTargetCache = newTTLCache[[]storage.WatchTarget](cfg.WatchCacheTTL)
+		bot.fallbackSubCache = newTTLCache[[]storage.ChainWatcherSubscription](cfg.WatchCacheTTL)
+		bot.watcherFallback = newWatcherFallbackControllerWithRecovery(cfg.BotWatcherFailThreshold, cfg.BotFallbackRecoverySuccesses, cfg.BotFallbackRecoveryLag)
+		bot.fallbackTron.SetMinRequestInterval(cfg.BotFallbackRequestInterval)
+	}
 	bot.sendGateway = newTelegramSendGateway(tg, bot.telegramLimiter, cfg.NotifyWorkers, cfg.QueueSize)
 	return bot
 }
@@ -482,7 +484,7 @@ func (b *Bot) handlePrivateMessage(ctx context.Context, msg telegram.Message, us
 		case "quick_reply":
 			return b.handleQuickReplyMaterial(ctx, msg, user, state)
 		case "watch_add", "watch_remove", "watch_min", "watch_target_min", "watch_target_trx_min", "watch_target_label":
-			if text == "菜单" || text == "/start" || text == "返回" || text == "取消" {
+			if b.cfg.TZServer || text == "菜单" || text == "/start" || text == "返回" || text == "取消" {
 				b.privateStates.Delete(formatID(user.ID))
 				return b.sendPrivateMenu(ctx, msg.Chat.ID, msg.MessageID)
 			}
@@ -503,10 +505,7 @@ func (b *Bot) handlePrivateMessage(ctx context.Context, msg telegram.Message, us
 	if address, ok := parseTRXAddressQuery(text); ok {
 		return b.handleTRXAddressQuery(ctx, msg, address)
 	}
-	if text == "🔔地址监听" || text == "地址监听" || text == "监听地址" {
-		if b.cfg.TZServer && !b.cfg.ChainWatcherEnabled() {
-			return b.sendPrivateText(ctx, msg.Chat.ID, msg.MessageID, "此 TZ 实例尚未配置地址监听服务。")
-		}
+	if !b.cfg.TZServer && (text == "🔔地址监听" || text == "地址监听" || text == "监听地址") {
 		return b.sendAddressWatchMenu(ctx, msg.Chat.ID, user.ID, msg.MessageID)
 	}
 	if handled, err := b.handlePrivateShortcut(ctx, msg, user, text); handled || err != nil {
@@ -519,11 +518,13 @@ func (b *Bot) handlePrivateMessage(ctx context.Context, msg telegram.Message, us
 		b.privateStates.Delete(formatID(user.ID))
 		return b.sendPrivateMenu(ctx, msg.Chat.ID, msg.MessageID)
 	}
-	if match := watchAddPattern.FindStringSubmatch(text); match != nil {
-		return b.addWatchFromPrivate(ctx, msg, user, match[1], match[2], now)
-	}
-	if match := watchDelPattern.FindStringSubmatch(text); match != nil {
-		return b.removeWatchFromPrivate(ctx, msg, user, match[1], now)
+	if !b.cfg.TZServer {
+		if match := watchAddPattern.FindStringSubmatch(text); match != nil {
+			return b.addWatchFromPrivate(ctx, msg, user, match[1], match[2], now)
+		}
+		if match := watchDelPattern.FindStringSubmatch(text); match != nil {
+			return b.removeWatchFromPrivate(ctx, msg, user, match[1], now)
+		}
 	}
 	return b.sendPrivateMenu(ctx, msg.Chat.ID, msg.MessageID)
 }
@@ -551,6 +552,9 @@ func (b *Bot) handleUsersShared(ctx context.Context, msg telegram.Message) error
 
 func (b *Bot) handleCallback(ctx context.Context, cb telegram.CallbackQuery) error {
 	if strings.HasPrefix(cb.Data, "watch:") {
+		if b.cfg.TZServer {
+			return b.tg.AnswerCallback(ctx, cb.ID, "此按钮已失效。")
+		}
 		return b.handleAddressWatchCallback(ctx, cb)
 	}
 	if strings.HasPrefix(cb.Data, "bc:") {
@@ -716,15 +720,19 @@ func (b *Bot) observeMessageUsersForUpdate(ctx context.Context, msg telegram.Mes
 func (b *Bot) sendPrivateMenu(ctx context.Context, chatID int64, replyTo int64) error {
 	return b.enqueueReliableText(ctx, sendPriorityNormal, "private_menu", messageScopedDedupe("private_menu", chatID, replyTo), chatID, "请选择功能：", map[string]any{
 		"reply_to_message_id": replyTo,
-		"reply_markup":        privateMenuKeyboard(),
+		"reply_markup":        b.privateMenuKeyboard(),
 	}, reliableMessageRef{}, time.Now().In(b.loc))
 }
 
-func privateMenuKeyboard() telegram.ReplyKeyboardMarkup {
+func (b *Bot) privateMenuKeyboard() telegram.ReplyKeyboardMarkup {
+	broadcast := []telegram.KeyboardButton{{Text: "📡群发广播"}}
+	if !b.cfg.TZServer {
+		broadcast = append(broadcast, telegram.KeyboardButton{Text: "🔔地址监听"})
+	}
 	return telegram.ReplyKeyboardMarkup{
 		Keyboard: [][]telegram.KeyboardButton{
 			{{Text: "✍开始记账"}, {Text: "📃详细说明"}},
-			{{Text: "📡群发广播"}, {Text: "🔔地址监听"}},
+			broadcast,
 			{{Text: "🔎查询UID"}, {Text: "⚙后台管理"}},
 		},
 		ResizeKeyboard: true,

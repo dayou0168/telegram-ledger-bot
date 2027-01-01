@@ -188,9 +188,9 @@ func Load() (Config, error) {
 			return cfg, errors.New("tz-server requires an explicit TELEGRAM_API_BASE")
 		}
 		cfg.DatabaseURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
-		if (cfg.ChainWatcherURL != "" || cfg.ChainWatcherBotID != "" || cfg.ChainWatcherSecret != "") && !cfg.ChainWatcherEnabled() {
-			return cfg, errors.New("TZ watcher requires its own URL, bot ID and secret")
-		}
+		// Ignore stale watcher settings when upgrading an existing TZ deployment.
+		cfg.ChainWatcherURL, cfg.ChainWatcherBotID, cfg.ChainWatcherSecret = "", "", ""
+		cfg.BotFallbackSharedDatabaseURL = ""
 	default:
 		return cfg, errors.New("BOT_PLATFORM must be telegram or tz-server")
 	}
@@ -294,7 +294,7 @@ func Load() (Config, error) {
 }
 
 func (cfg Config) ChainWatcherEnabled() bool {
-	return cfg.ChainWatcherURL != "" && cfg.ChainWatcherBotID != "" && cfg.ChainWatcherSecret != ""
+	return !cfg.TZServer && cfg.ChainWatcherURL != "" && cfg.ChainWatcherBotID != "" && cfg.ChainWatcherSecret != ""
 }
 
 func (cfg Config) SharedFallbackEnabled() bool {

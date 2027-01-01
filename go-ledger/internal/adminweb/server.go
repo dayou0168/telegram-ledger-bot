@@ -70,6 +70,7 @@ type pageData struct {
 	ReplyNotificationScope         string
 	CanConfigureReplyNotifications bool
 	Replace                        storage.BroadcastReplaceSetting
+	TZServer                       bool
 	WatchTargets                   []storage.WatchTarget
 	AdminUserID                    int64
 	AdminRole                      string
@@ -216,7 +217,7 @@ func New(cfg config.Config, store *storage.Store, invalidator ...PermissionCache
 	return s
 }
 
-func (s *Server) Run(ctx context.Context) error {
+func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.health)
 	mux.HandleFunc("/b/", s.bill)
@@ -238,11 +239,18 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("/admin/reply-notifications/save", s.withAuth(s.saveReplyNotificationPreference))
 	mux.HandleFunc("/admin/permission/grant", s.withAuth(s.grantPermission))
 	mux.HandleFunc("/admin/permission/revoke", s.withAuth(s.revokePermission))
-	mux.HandleFunc("/admin/watch/save", s.withAuth(s.saveWatchTarget))
-	mux.HandleFunc("/admin/watch/remove", s.withAuth(s.removeWatchTarget))
+	if !s.cfg.TZServer {
+		mux.HandleFunc("/admin/watch/save", s.withAuth(s.saveWatchTarget))
+		mux.HandleFunc("/admin/watch/remove", s.withAuth(s.removeWatchTarget))
+	}
 	mux.HandleFunc("/admin/replace/save", s.withAuth(s.saveReplace))
 	mux.HandleFunc("/admin/outbox/status", s.withAuth(s.outboxStatus))
 
+	return mux
+}
+
+func (s *Server) Run(ctx context.Context) error {
+	mux := s.routes()
 	addr := fmt.Sprintf("%s:%d", s.cfg.AdminWebHost, s.cfg.AdminWebPort)
 	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -1678,13 +1686,15 @@ func (s *Server) loadPageData(ctx context.Context, message string, session admin
 		operators = append(configOperators, operators...)
 	}
 	var watchTargets []storage.WatchTarget
-	if s.perms.IsHost(session.UserID) {
-		watchTargets, err = s.store.ListWatchTargets(ctx)
-	} else {
-		watchTargets, err = s.store.ListWatchTargetsForOwner(ctx, session.UserID)
-	}
-	if err != nil {
-		return pageData{}, err
+	if !s.cfg.TZServer {
+		if s.perms.IsHost(session.UserID) {
+			watchTargets, err = s.store.ListWatchTargets(ctx)
+		} else {
+			watchTargets, err = s.store.ListWatchTargetsForOwner(ctx, session.UserID)
+		}
+		if err != nil {
+			return pageData{}, err
+		}
 	}
 	chatNames := make(map[int64]string, len(groups))
 	for _, group := range groups {
@@ -1722,6 +1732,7 @@ func (s *Server) loadPageData(ctx context.Context, message string, session admin
 		ReplyNotificationScope:         replyScope,
 		CanConfigureReplyNotifications: canConfigureReplies,
 		Replace:                        replace,
+		TZServer:                       s.cfg.TZServer,
 		WatchTargets:                   watchTargets,
 		AdminUserID:                    session.UserID,
 		AdminRole:                      session.Role,
@@ -3369,7 +3380,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid
 </head>
 <body><main class="wrap" data-initial-tab="{{.ActiveAdminTab}}">
 <section class="top">
-<div><div class="brand">Telegram 记账机器人</div><div class="title">后台管理</div><div class="sub">Go v{{.Version}} · {{.AdminRoleLabel}} · {{if or .CanManageGlobal .CanManageOperators .CanManageBroadcastPermissions .CanManageBroadcastGroups}}操作人、广播权限和地址监听{{else}}地址监听{{end}}</div></div>
+<div><div class="brand">Telegram 记账机器人</div><div class="title">后台管理</div><div class="sub">Go v{{.Version}} · {{.AdminRoleLabel}}{{if not .TZServer}} · {{if or .CanManageGlobal .CanManageOperators .CanManageBroadcastPermissions .CanManageBroadcastGroups}}操作人、广播权限和地址监听{{else}}地址监听{{end}}{{end}}</div></div>
 <div class="actions"><a class="btn secondary" href="/admin">刷新</a><a class="btn secondary" href="/admin/logout">退出</a></div>
 </section>
 {{if .SessionSecretUnset}}<div class="warn">当前没有配置 ADMIN_SESSION_SECRET，后台会话已禁用。</div>{{end}}
@@ -3382,7 +3393,9 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid
 {{if or .CanManageOperators .CanManageBroadcastPermissions}}
 <button class="tab-btn {{if not (or .CanManageGlobal .CanManageBroadcastGroups)}}active{{end}}" type="button" data-admin-tab-target="permissions">权限/操作人</button>
 {{end}}
+{{if not .TZServer}}
 <button class="tab-btn {{if not (or .CanManageGlobal .CanManageOperators .CanManageBroadcastPermissions .CanManageBroadcastGroups)}}active{{end}}" type="button" data-admin-tab-target="watch">地址监听</button>
+{{end}}
 {{if .CanManageGlobal}}
 <button class="tab-btn" type="button" data-admin-tab-target="replace">广播替换</button>
 {{end}}
@@ -3591,6 +3604,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid
 </div>
 {{end}}
 
+{{if not .TZServer}}
 <div class="card wide tab-card {{if not (or .CanManageGlobal .CanManageOperators .CanManageBroadcastPermissions)}}active{{end}}" data-admin-tab="watch">
 <h2>地址监听</h2>
 <p class="hint">宿主可查看全部监听地址；一级操作人和操作人只显示自己监听的地址。普通用户不能进入后台，只能在私聊机器人里管理自己的监听地址。</p>
@@ -3622,6 +3636,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid
 </div>
 {{else}}<div class="watch-empty">暂无监听地址</div>{{end}}
 </div>
+{{end}}
 
 {{if .CanManageGlobal}}
 <div class="card wide tab-card" data-admin-tab="replace">

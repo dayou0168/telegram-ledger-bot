@@ -72,6 +72,17 @@ func TestTZLedgerWithPostgres(t *testing.T) {
 	cfg.LedgerSummaryReadMode = "safe"
 	b := New(cfg, store, nil, nil, nil)
 	base := time.Now().UnixNano()
+	owner := base%1000000000 + 10000
+	for i, command := range []string{"地址监听", "添加监听地址 TJRabPrwbZy45sbavfcjinPJC18kjpRTv8", "取消监听 TJRabPrwbZy45sbavfcjinPJC18kjpRTv8"} {
+		now := time.Now()
+		msg := telegram.Message{MessageID: int64(i + 1), Date: now.Unix(), Chat: telegram.Chat{ID: owner, Type: "private"}, From: &telegram.User{ID: owner}, Text: command}
+		if err := b.handlePrivateMessage(ctx, msg, storage.User{ID: owner}, command, now, now); err != nil {
+			t.Fatal(err)
+		}
+		if targets, err := store.ListWatchTargetsForOwner(ctx, owner); err != nil || len(targets) != 0 {
+			t.Fatalf("watch command %q created targets: %v %v", command, targets, err)
+		}
+	}
 	group := -1000000000001 - base%1000000000
 	actor, member := int64(2001), int64(2002)
 	var seq int64
@@ -153,5 +164,24 @@ func TestTZLedgerWithPostgres(t *testing.T) {
 	}
 	if _, found, err := store.FindRecordByMessage(ctx, group, 6); err != nil || found {
 		t.Fatalf("undo failed: %v", err)
+	}
+}
+
+func TestTZMenuWithoutAddressWatch(t *testing.T) {
+	cfg := telegramInboxIntegrationConfig("1001:local-test")
+	cfg.TZServer = true
+	cfg.ChainWatcherURL, cfg.ChainWatcherBotID, cfg.ChainWatcherSecret = "https://watch.example.com", "old", "secret"
+	b := New(cfg, nil, nil, nil, nil)
+	if cfg.ChainWatcherEnabled() || b.watcher != nil || b.fallbackTron != nil || b.watcherFallback != nil {
+		t.Fatal("TZ initialized watcher components")
+	}
+	var buttons []string
+	for _, row := range b.privateMenuKeyboard().Keyboard {
+		for _, button := range row {
+			buttons = append(buttons, button.Text)
+		}
+	}
+	if strings.Join(buttons, "/") != "✍开始记账/📃详细说明/📡群发广播/🔎查询UID/⚙后台管理" {
+		t.Fatalf("unexpected TZ menu %v", buttons)
 	}
 }
