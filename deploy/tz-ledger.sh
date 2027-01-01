@@ -27,7 +27,7 @@ compose() {
 
 preflight() {
   compose config -q
-  compose build tz-bot
+  compose pull tz-bot
   compose run --no-deps --rm -T tz-bot -tz-check
 }
 

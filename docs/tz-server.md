@@ -2,7 +2,7 @@
 
 在已有 Telegram 机器人的服务器上新增一个 TZ 实例。TZ 客户端和服务器沿用现有版本。两套机器人各有 Token、宿主用户、操作员、账本和消息进度。TZ 实例不会复制旧账。
 
-A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux x86_64、Docker Compose v2（支持 `up --wait`）、Bash、OpenSSL。代码基于 [记账机器人 v2.5.2](https://github.com/dayou0168/telegram-ledger-bot/tree/3b14966093f969ac4f4e0f40be612ea8843f2faa)，对照 [TZ Server 1.0.8 的 Bot API](https://github.com/dayou0168/tz-server/tree/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/internal/botapi) 实现。本分支由部署脚本在本地构建，原版发布镜像不包含 TZ 适配。
+A 使用原生 systemd 服务，无需部署容器。B 的部署环境为 Linux x86_64、Docker Compose v2（支持 `up --wait`）、Bash、OpenSSL。代码基于 [记账机器人 v2.5.2](https://github.com/dayou0168/telegram-ledger-bot/tree/3b14966093f969ac4f4e0f40be612ea8843f2faa)，对照 [TZ Server 1.0.8 的 Bot API](https://github.com/dayou0168/tz-server/tree/adb9e68a83a32ed03e6fc72ea77107577cb3ca05/internal/botapi) 实现。TZ 版通过 Compose 拉取 `ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753`。该镜像由 [GitHub Actions](https://github.com/dayou0168/telegram-ledger-bot/actions/runs/53080084103) 从 [TZ 源码](https://github.com/dayou0168/telegram-ledger-bot/commit/111a8753267d42e3d7507a3f01a664466e1c5418) 构建。原版的 `latest` 和数字版本标签不包含 TZ 适配。
 
 | 服务器 | 进程 | 示例监听地址 |
 | --- | --- | --- |
@@ -59,7 +59,15 @@ B 上的 `TZ_BOT_API_BASE` 填该网站的 HTTPS 根地址，例如 `https://tz.
 
 ## 3. 在 B 启动独立实例
 
-首次安装在 B 单独检出代码，已检出时跳过第一行。
+**已有 TZ 编排的用户**可在原来的 `tz-bot` 下删除整个 `build:` 块（包括 context、dockerfile、args 和 APP），在同级填入以下一行，然后更新该服务。
+
+```yaml
+    image: ghcr.io/dayou0168/telegram-ledger-bot-go:tz-111a8753
+```
+
+保留项目名、数据库卷、密码、Token、端口和其他配置。不要另建使用相同 Token 的实例。首次使用面板安装可导入 [Compose 文件](../docker-compose.tz.yml)，在面板的环境变量里按 [示例](../deploy/tz-ledger.env.example) 填写配置。自行生成数据库密码和后台密钥时，分别运行一次 `openssl rand -hex 32`。
+
+**使用命令行首次安装**时在 B 单独检出部署文件，已检出当前版本时跳过第一行。
 
 ```bash
 git clone --single-branch --branch feature/tz-server-ledger https://github.com/dayou0168/telegram-ledger-bot.git /opt/tz-ledger
@@ -88,7 +96,7 @@ TZ 版不启用 USDT/TRX 地址监听，无需配置监听服务。可正常使�
 set -e
 compose=(docker compose -p tz-ledger --env-file deploy/tz-ledger.env -f docker-compose.tz.yml)
 "${compose[@]}" config -q
-"${compose[@]}" build tz-bot
+"${compose[@]}" pull tz-bot
 "${compose[@]}" run --rm --no-deps -T tz-bot -tz-check
 "${compose[@]}" up -d --wait --wait-timeout 180
 "${compose[@]}" ps
@@ -97,7 +105,7 @@ compose=(docker compose -p tz-ledger --env-file deploy/tz-ledger.env -f docker-c
 
 也可用 `bash deploy/tz-ledger.sh start` 执行相同的 Compose 操作。用 `bash deploy/tz-ledger.sh logs` 查看机器人日志。
 
-`bash deploy/tz-ledger.sh check` 校验 Compose 并构建代码，只调用 TZ 的 `getMe` 和 `getWebhookInfo`，不会消费消息、删除 Webhook 或打开数据库。看到 `TZ Bot API verified` 表示身份和 Webhook 检查通过。它无法判断另一个进程是否也在轮询。每个 Token 只运行一个消费者。
+`bash deploy/tz-ledger.sh check` 校验 Compose 并拉取镜像，只调用 TZ 的 `getMe` 和 `getWebhookInfo`，不会消费消息、删除 Webhook 或打开数据库。看到 `TZ Bot API verified` 表示身份和 Webhook 检查通过。它无法判断另一个进程是否也在轮询。每个 Token 只运行一个消费者。
 
 `start` 会自动执行相同的检查，再启动 TZ 的数据库和机器人。第一次使用需空库，程序会绑定机器人 ID。更换同一机器人的 Token 可保留原账和消息进度。检测到已有的未绑定账本或其他 TZ 机器人的数据库时，启动会中止。脚本不调用原版安装器。
 
